@@ -93,13 +93,14 @@ struct Rig {
         REQUIRE(clock.wait_for_woken_settled(std::chrono::seconds(5)));
     }
     // A GOTO's setup pauses the poll loop until the mount has answered ":MS" or the GOTO is cancelled; the paused
-    // loop re-checks every 50 ms of clock time. Step it until it has read status again.
-    void await_poll_resumed() {
-        const int base = mount.count(":GU");
-        for (int i = 0; i < 2000 && !mount.wait_for_count(":GU", base + 1, std::chrono::milliseconds(1)); ++i) {
+    // loop re-checks every 50 ms of clock time. Step until the selected command reaches the mount. A ":GU"
+    // starts a status read (the stop verifier also sends it); ":GZ" follows the poll's mandatory frame publication.
+    void await_poll_resumed(const std::string& command = ":GU") {
+        const int base = mount.count(command);
+        for (int i = 0; i < 2000 && !mount.wait_for_count(command, base + 1, std::chrono::milliseconds(1)); ++i) {
             tick(std::chrono::milliseconds(50));
         }
-        REQUIRE(mount.count(":GU") > base);
+        REQUIRE(mount.count(command) > base);
     }
 };
 
@@ -1535,9 +1536,7 @@ TEST_CASE("ZWO async - a refused GOTO start publishes the stopped state", "[zwo]
     mount.release();
     CHECK(refused);
 
-    const int status = mount.count(":GU");
-    rig.tick();
-    CHECK(mount.wait_for_count(":GU", status + 1, std::chrono::seconds(5)));
+    rig.await_poll_resumed(":GZ");
     CHECK(read_slewing(*driver) == SlewingRead::False);
     CHECK(mount.count(":MS") == 0);
     driver->set_connected(false);
@@ -1571,9 +1570,7 @@ TEST_CASE("ZWO async - a redundant Connected=true during a refused GOTO start ke
     }
     CHECK(refused);
 
-    const int status = mount.count(":GU");
-    rig.tick();
-    CHECK(mount.wait_for_count(":GU", status + 1, std::chrono::seconds(5)));
+    rig.await_poll_resumed(":GZ");
     CHECK(read_slewing(*driver) == SlewingRead::False);
     CHECK(mount.count(":Sr") == 0);
     driver->set_connected(false);
@@ -1622,9 +1619,7 @@ TEST_CASE("ZWO async - AbortSlew during a held GOTO target write resumes the pol
     abort.wait();
     CHECK(returned);
 
-    const int status = mount.count(":GU");
-    rig.tick();
-    CHECK(mount.wait_for_count(":GU", status + 1, std::chrono::seconds(5)));
+    rig.await_poll_resumed(":GZ");
     CHECK(read_slewing(*driver) == SlewingRead::False);
     CHECK(mount.count(":MS") == 0);
     driver->set_connected(false);
