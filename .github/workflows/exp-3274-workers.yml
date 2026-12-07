@@ -8,7 +8,7 @@ name: exp 3274 Mull workers
 
 on:
   push:
-    branches: [exp/issue-3274-workers]
+    branches: [exp/issue-3274-workers4]
 
 permissions: {}
 
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workers: [32]
+        workers: [16, 32]
     env:
       MULL_VERSION: "0.39.1"
       MULL_KEY_FPR: 6975C1E8A078A727081F4B7541DB35380DE6BD6F
