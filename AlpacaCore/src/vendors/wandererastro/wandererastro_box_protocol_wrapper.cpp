@@ -203,7 +203,9 @@ std::optional<BoxState> await_frame(int fd, int timeout_ms) {
     spec.terminators = "A";
     spec.max_len = MAX_TOKEN_LEN + 1;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-    for (;;) {
+    // Checked per token: read_until() only times out on a quiet line, and a stream that never goes quiet would
+    // otherwise keep the loop going past the deadline.
+    while (std::chrono::steady_clock::now() < deadline) {
         const util::ReadResult reply = util::read_until(fd, spec, deadline);
         if (reply.outcome == util::ReadOutcome::Overflow) {
             continue;
@@ -541,10 +543,11 @@ private:
             state_ = BoxState{};
             firmware_date_.clear();
             loss_reason_ = reason;
+            // Decision 0009 rule 3: stamped once, on the task clock, by the call that latched the loss. Before the
+            // latch shows, so a client that sees the loss and moves time finds the instant it happened.
+            link_lost_at_.note(clock_.now());
             link_lost_.store(true);
         }
-        // Decision 0009 rule 3: stamped once, on the task clock, by the call that latched the loss.
-        link_lost_at_.note(clock_.now());
         reader_running_.store(false);
         ALPACA_LOG_ERROR("WandererAstro",
                          "WandererBox link lost on " + config_.serial_port + ": " + reason + " (port released)");
