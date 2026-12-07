@@ -1,0 +1,100 @@
+# Throwaway experiment for issue #3274 (never merged): one fixed SynScan shard
+# under Mull at 4, 8 and 16 workers on the hosted arm64 runner, same binary
+# flags, same 3 GB-per-run memory scope as mutation-weekly.yml, no result
+# cache. Records wall time, the killed/survived/timed-out sets and resource
+# samples every 60 s.
+
+name: exp 3274 Mull workers
+
+on:
+  push:
+    branches: [exp/issue-3274-workers]
+
+permissions: {}
+
+jobs:
+  mull:
+    name: SynScan catalog shard, ${{ matrix.workers }} workers
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        workers: [4, 8, 16]
+    env:
+      MULL_VERSION: "0.39.1"
+      MULL_KEY_FPR: 6975C1E8A078A727081F4B7541DB35380DE6BD6F
+      SCOPE: 'vendors/synscan/synscan_(catalog[.]cpp|schema[.]cpp|fields[.]h)$'
+      MUTANT_TIMEOUT_MS: "2400000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang 18, Mull and the build dependencies
+        run: |
+          curl -1sSfL https://dl.cloudsmith.io/public/mull-project/mull-stable/gpg.key -o mull.key
+          fpr=$(gpg --show-keys --with-colons mull.key | awk -F: '$1 == "fpr" {print $10; exit}')
+          [ "${fpr}" = "${MULL_KEY_FPR}" ] || { echo "::error::bad Mull key ${fpr}"; exit 1; }
+          sudo gpg --dearmor -o /usr/share/keyrings/mull-stable.gpg mull.key
+          echo 'deb [signed-by=/usr/share/keyrings/mull-stable.gpg] https://dl.cloudsmith.io/public/mull-project/mull-stable/deb/ubuntu noble main' \
+            | sudo tee /etc/apt/sources.list.d/mull.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            "mull=${MULL_VERSION}" "mull-18=${MULL_VERSION}" clang-18 \
+            cmake ninja-build pkg-config catch2 \
+            libusb-1.0-0-dev libudev-dev libsystemd-dev libgpiod-dev \
+            nlohmann-json3-dev zlib1g-dev libcurl4-openssl-dev
+
+      - name: Build the test binary with the Mull plugin
+        run: |
+          printf 'mutators: [cxx_all]\nincludePaths: ["%s"]\ntimeout: %s\n' "${SCOPE}" "${MUTANT_TIMEOUT_MS}" > "${RUNNER_TEMP}/mull.yml"
+          export MULL_CONFIG="${RUNNER_TEMP}/mull.yml"
+          CC=clang-18 CXX=clang++-18 cmake -S AlpacaCore -B AlpacaCore/build-mull -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug -DALPACACORE_ENABLE_ALL_VENDORS=OFF -DALPACACORE_ENABLE_SYNSCAN=ON \
+            -DALPACACORE_BUILD_TESTS=ON \
+            "-DCMAKE_CXX_FLAGS=-O0 -g -grecord-command-line -fpass-plugin=/usr/lib/mull-ir-frontend-18 -Wno-error=unused-const-variable -Wno-error=unused-function -Wno-error=unused-private-field"
+          ninja -C AlpacaCore/build-mull alpacacore_tests
+          sha256sum AlpacaCore/build-mull/tests/alpacacore_tests | tee "${RUNNER_TEMP}/binary.sha256"
+
+      - name: Run Mull with resource samples
+        working-directory: AlpacaCore/build-mull/tests
+        env:
+          WORKERS: ${{ matrix.workers }}
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/out"
+          out="${GITHUB_WORKSPACE}/out"
+          cp "${RUNNER_TEMP}/binary.sha256" "${out}/"
+          nproc > "${out}/nproc"
+          ( while :; do
+              { date -u +%FT%TZ; free -m | sed -n 2p; cat /proc/loadavg;
+                for f in cpu memory io; do echo "$f $(head -1 /proc/pressure/$f)"; done;
+                echo "tests $(pgrep -c -f '[a]lpacacore_tests' || true)"; } >> "${out}/samples.log"
+              sleep 60
+            done ) &
+          sampler=$!
+          vmstat -t 60 > "${out}/vmstat.log" &
+          vm=$!
+          export MULL_TEST_BINARY="${PWD}/alpacacore_tests"
+          start=$(date +%s)
+          set +e
+          mull-runner-18 --workers "${WORKERS}" --timeout "${MUTANT_TIMEOUT_MS}" --allow-surviving --no-cache \
+            --test-program "${GITHUB_WORKSPACE}/.github/scripts/mull-test-scope.sh" \
+            --reporters IDE --reporters Elements \
+            --report-dir "${out}" --report-name "synscan-catalog-w${WORKERS}" \
+            ./alpacacore_tests 2>&1 | tee "${out}/mull.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "rc=${rc} wall_s=$(( $(date +%s) - start ))" | tee "${out}/result"
+          kill "${sampler}" "${vm}" || true
+          sudo dmesg | grep -i -E 'oom|killed process' > "${out}/oom.log" || true
+
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: exp-3274-w${{ matrix.workers }}
+          path: out/
+          retention-days: 7
