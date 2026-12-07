@@ -1,5 +1,5 @@
 # Throwaway experiment for issue #3274 (never merged): one fixed SynScan shard
-# under Mull at 4, 8 and 16 workers on the hosted arm64 runner, same binary
+# under Mull at 4, 8, 16 and 32 workers on the hosted arm64 runner, same binary
 # flags, same 3 GB-per-run memory scope as mutation-weekly.yml, no result
 # cache. Records wall time, the killed/survived/timed-out sets and resource
 # samples every 60 s.
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workers: [4, 8, 16]
+        workers: [32]
     env:
       MULL_VERSION: "0.39.1"
       MULL_KEY_FPR: 6975C1E8A078A727081F4B7541DB35380DE6BD6F
