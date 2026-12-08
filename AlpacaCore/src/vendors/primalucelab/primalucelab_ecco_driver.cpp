@@ -76,27 +76,46 @@ std::string trim(std::string_view s) {
     return std::string(s.substr(a, b - a));
 }
 
-// A value in hundredths ("2212" is 22.12); "N.A.", "--", "---" and anything not an integer are no reading.
+// The most digits a numeric field carries, sign not counted. The widest real field is Pa (station pressure in
+// hundredths of a hPa: 97226 is 972.26 hPa), and St is a bit field under 0x200. A longer field is line noise: it gives
+// no value, instead of a huge reading or an St that wraps in the cast to int.
+constexpr std::size_t kMaxFieldDigits = 6;
+
+// A value in hundredths ("2212" is 22.12); "N.A.", "--", "---", anything not an integer and anything over
+// kMaxFieldDigits digits are no reading.
 std::optional<double> hundredths(const std::string& text) {
     if (text.empty() || text == "N.A." || text == "--" || text == "---") return std::nullopt;
     std::size_t i = (text[0] == '-' || text[0] == '+') ? 1 : 0;
-    if (i == text.size()) return std::nullopt;
+    if (i == text.size() || text.size() - i > kMaxFieldDigits) return std::nullopt;
     for (std::size_t k = i; k < text.size(); ++k) {
         if (!std::isdigit(static_cast<unsigned char>(text[k]))) return std::nullopt;
     }
     return static_cast<double>(std::strtol(text.c_str(), nullptr, 10)) / 100.0;
 }
 
-// St is a bit field under 0x200; six digits is ample, and a longer field (line noise) fails instead of wrapping in
-// the cast to int.
-constexpr std::size_t kMaxIntegerDigits = 6;
-
 std::optional<int> integer(const std::string& text) {
-    if (text.empty() || text.size() > kMaxIntegerDigits) return std::nullopt;
+    if (text.empty() || text.size() > kMaxFieldDigits) return std::nullopt;
     for (const char c : text) {
         if (!std::isdigit(static_cast<unsigned char>(c))) return std::nullopt;
     }
     return static_cast<int>(std::strtol(text.c_str(), nullptr, 10));
+}
+
+// The values a real reading can have (#3323). Not the module's ratings: the ECCO2 manual (v1.2) gives only
+// "-20 to +60 degC" for exposure and no sensor ranges, so these limits keep any real reading and drop only line
+// noise that fits in kMaxFieldDigits. Pa is station pressure: 300 hPa is above the highest observatory.
+struct ReadingRange {
+    double min;
+    double max;
+};
+constexpr ReadingRange kTemperatureRangeC{-50.0, 85.0};   // Ta and the probes
+constexpr ReadingRange kHumidityRange{0.0, 100.0};        // Ha, %
+constexpr ReadingRange kPressureRangeHpa{300.0, 1100.0};  // Pa
+
+// A value outside @p range is no reading, the same as N.A.
+std::optional<double> in_range(std::optional<double> value, const ReadingRange& range) {
+    if (value && (*value < range.min || *value > range.max)) return std::nullopt;
+    return value;
 }
 
 // The St bits of one probe port (the vendor driver's SharedResources): "missing", then "uncalibrated".
@@ -194,9 +213,9 @@ std::optional<EccoReading> parse_ecco_reply(std::string_view line) {
     };
     reading.firmware = value_of("FW");
     reading.serial = value_of("Sn");
-    reading.temperature_c = hundredths(value_of("Ta"));
-    reading.humidity = hundredths(value_of("Ha"));
-    reading.pressure_hpa = hundredths(value_of("Pa"));
+    reading.temperature_c = in_range(hundredths(value_of("Ta")), kTemperatureRangeC);
+    reading.humidity = in_range(hundredths(value_of("Ha")), kHumidityRange);
+    reading.pressure_hpa = in_range(hundredths(value_of("Pa")), kPressureRangeHpa);
     reading.status = integer(value_of("St"));
     // Firmware 2.0 sends T1..T3 with T1 on port 7 and T3 on port 5 (rig, 2026-12-07; the vendor driver reads them
     // the other way round). Firmware 1.0 sends T5..T7, which the vendor driver reads as ports 5..7. The keys the packet
@@ -212,7 +231,7 @@ std::optional<EccoReading> parse_ecco_reply(std::string_view line) {
         EccoProbe& probe = reading.probes[static_cast<std::size_t>(i)];
         probe.port = kProbeBits[i].port;
         probe.state = probe_state(reading.status, kProbeBits[i]);
-        probe.temperature_c = hundredths(value_of(v2 ? keys_v2[i] : keys_v1[i]));
+        probe.temperature_c = in_range(hundredths(value_of(v2 ? keys_v2[i] : keys_v1[i])), kTemperatureRangeC);
     }
     return reading;
 }

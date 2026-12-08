@@ -8,7 +8,7 @@ name: exp 3274 Mull workers
 
 on:
   push:
-    branches: [exp/issue-3274-workers5]
+    branches: [exp/issue-3274-dryrun]
 
 permissions: {}
 
@@ -22,11 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workers: [16, 32]
+        workers: [16]
     env:
       MULL_VERSION: "0.39.1"
       MULL_KEY_FPR: 6975C1E8A078A727081F4B7541DB35380DE6BD6F
-      SCOPE: 'vendors/synscan/synscan_(catalog[.]cpp|schema[.]cpp|fields[.]h)$'
+      SCOPE: 'vendors/synscan/'
       MUTANT_TIMEOUT_MS: "2400000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -80,10 +80,10 @@ jobs:
           export MULL_TEST_BINARY="${PWD}/alpacacore_tests"
           start=$(date +%s)
           set +e
-          mull-runner-18 --workers "${WORKERS}" --timeout "${MUTANT_TIMEOUT_MS}" --allow-surviving --no-cache \
+          mull-runner-18 --workers "${WORKERS}" --timeout "${MUTANT_TIMEOUT_MS}" --allow-surviving --no-cache --dry-run \
             --test-program "${GITHUB_WORKSPACE}/.github/scripts/mull-test-scope.sh" \
             --reporters IDE --reporters Elements \
-            --report-dir "${out}" --report-name "synscan-catalog-w${WORKERS}" \
+            --report-dir "${out}" --report-name "synscan-dryrun" \
             ./alpacacore_tests 2>&1 | tee "${out}/mull.log"
           rc=${PIPESTATUS[0]}
           set -e

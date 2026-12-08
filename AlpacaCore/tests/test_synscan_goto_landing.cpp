@@ -56,6 +56,7 @@
 #include "concurrency_stress.h"  // settle_connected
 #include "driver_rig.h"
 #include "fake_mount_server.h"
+#include "fake_synscan_handset.h"
 #include "fake_task_clock.h"
 #include "send_fault_guard.h"
 
@@ -392,6 +393,8 @@ alpacacore::test::FakeMountServer::Responder responder(const std::shared_ptr<Lan
             }
             case 'W':
                 return "#";
+            case 'h':
+                return alpacacore::test::synscan_time_reply();
             default:
                 return "0#";
         }
@@ -1752,7 +1755,7 @@ TEST_CASE("SynScan GOTO landing - AbortSlew overtakes the Dec pier read or its q
     while (!held() && Clock::now() < deadline) {
         if (clock.wait_for_waiter_other_than(idle, std::chrono::milliseconds(10))) {
             clock.advance(kVirtualStep);
-            clock.wait_for_woken_settled(std::chrono::milliseconds(10));
+            clock.wait_for_woken_settled(std::chrono::milliseconds(100));  // a 10 ms bound outran a loaded host (#3274)
         }
     }
     CAPTURE(during_pier_read, st->position_reads.load(), st->nudge_starts.load());
@@ -2179,8 +2182,13 @@ TEST_CASE("SynScan GOTO landing - AbortSlew before or after a repeat dispatch pr
     const auto deadline = Clock::now() + kRealLimit;
     const auto ready = [&] { return before_dispatch ? first_repeat.load() : st->goto_count.load() == 2; };
     while (!ready() && Clock::now() < deadline) {
-        // The wire-turn latch holds the woken worker. Waiting for it to park again would exhaust the latch.
-        if (clock.wait_for_waiter_other_than(idle, std::chrono::milliseconds(10))) clock.advance(kVirtualStep);
+        // The wire-turn latch holds the woken worker, so this does not wait for it to park again. It does wait
+        // (bounded) for the woken threads to settle: steps that outrun the body pile up virtual time with the poll
+        // paused, and on a loaded host aged the frame past the 30 s loss bound before AbortSlew (#3274).
+        if (clock.wait_for_waiter_other_than(idle, std::chrono::milliseconds(10))) {
+            clock.advance(kVirtualStep);
+            clock.wait_for_woken_settled(std::chrono::milliseconds(100));
+        }
     }
     REQUIRE(ready());
     alpacacore::test::abort_slew_stepping(clock, *driver);
