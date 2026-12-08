@@ -6,7 +6,7 @@ name: exp 3274 SynScan full Mull
 
 on:
   push:
-    branches: [exp/issue-3274-d5]
+    branches: [exp/issue-3274-wire]
 
 permissions: {}
 
@@ -21,9 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: driver-5
-            scope: 'vendors/synscan/synscan_telescope_driver[.]cpp$'
-            ranges: "synscan_telescope_driver.cpp:3940-4787"
+          - shard: wire
+            scope: 'vendors/synscan/synscan_(catalog[.]cpp|schema[.]cpp|fields[.]h|protocol_wrapper[.]cpp)$'
+            ranges: ""
     env:
       MULL_VERSION: "0.39.1"
       MULL_KEY_FPR: 6975C1E8A078A727081F4B7541DB35380DE6BD6F

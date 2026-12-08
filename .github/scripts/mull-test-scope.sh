@@ -6,5 +6,5 @@
 # picks the mutant through an environment variable, so sudo and the scope must
 # pass the environment on (--preserve-env; a scope inherits systemd-run's).
 set -euo pipefail
-exec sudo --preserve-env systemd-run --quiet --scope -p MemoryMax=3G -p MemorySwapMax=0 \
+exec sudo --preserve-env systemd-run --quiet --scope -p MemoryMax=768M -p MemorySwapMax=0 \
   --uid="$(id -u)" --gid="$(id -g)" -- "${MULL_TEST_BINARY:?}" "$@"
