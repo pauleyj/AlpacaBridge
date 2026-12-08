@@ -1,20 +1,18 @@
-# Throwaway experiment for issue #3274 (never merged): one fixed SynScan shard
-# under Mull at 4, 8, 16 and 32 workers on the hosted arm64 runner, same binary
-# flags, same 3 GB-per-run memory scope as mutation-weekly.yml, no result
-# cache. Records wall time, the killed/survived/timed-out sets and resource
-# samples every 60 s.
+# Throwaway experiment for issue #3274 (never merged): the full SynScan Mull run
+# as the proposed weekly rows would do it (same build, scope, ranges, 3 GB
+# per-run scope), at 16 workers, with memory samples every 60 s.
 
-name: exp 3274 Mull workers
+name: exp 3274 SynScan full Mull
 
 on:
   push:
-    branches: [exp/issue-3274-dryrun]
+    branches: [exp/issue-3274-full]
 
 permissions: {}
 
 jobs:
   mull:
-    name: SynScan catalog shard, ${{ matrix.workers }} workers
+    name: Mull on synscan ${{ matrix.shard }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
     permissions:
@@ -22,12 +20,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workers: [16]
+        include:
+          - shard: wire
+            scope: 'vendors/synscan/synscan_(catalog[.]cpp|schema[.]cpp|fields[.]h|protocol_wrapper[.]cpp)$'
+            ranges: ""
+          - shard: driver-1
+            scope: 'vendors/synscan/synscan_telescope_driver[.]cpp$'
+            ranges: "synscan_telescope_driver.cpp:1-1282"
+          - shard: driver-2
+            scope: 'vendors/synscan/synscan_telescope_driver[.]cpp$'
+            ranges: "synscan_telescope_driver.cpp:1283-2042"
+          - shard: driver-3
+            scope: 'vendors/synscan/synscan_telescope_driver[.]cpp$'
+            ranges: "synscan_telescope_driver.cpp:2043-2977"
+          - shard: driver-4
+            scope: 'vendors/synscan/synscan_telescope_driver[.]cpp$'
+            ranges: "synscan_telescope_driver.cpp:2978-3939"
+          - shard: driver-5
+            scope: 'vendors/synscan/synscan_telescope_driver[.]cpp$'
+            ranges: "synscan_telescope_driver.cpp:3940-4787"
+          - shard: driver-6
+            scope: 'vendors/synscan/synscan_telescope_driver[.]cpp$'
+            ranges: "synscan_telescope_driver.cpp:4788-6999"
     env:
       MULL_VERSION: "0.39.1"
       MULL_KEY_FPR: 6975C1E8A078A727081F4B7541DB35380DE6BD6F
-      SCOPE: 'vendors/synscan/'
-      MUTANT_TIMEOUT_MS: "2400000"
+      MUTANT_TIMEOUT_MS: "900000"
+      WORKERS: "16"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -49,52 +68,59 @@ jobs:
             nlohmann-json3-dev zlib1g-dev libcurl4-openssl-dev
 
       - name: Build the test binary with the Mull plugin
+        env:
+          RANGES: ${{ matrix.ranges }}
+          SCOPE: ${{ matrix.scope }}
         run: |
           printf 'mutators: [cxx_all]\nincludePaths: ["%s"]\ntimeout: %s\n' "${SCOPE}" "${MUTANT_TIMEOUT_MS}" > "${RUNNER_TEMP}/mull.yml"
+          if [ -n "${RANGES}" ]; then
+            : > "${RUNNER_TEMP}/mull.ranges"
+            for range in ${RANGES}; do
+              echo "${GITHUB_WORKSPACE}/AlpacaCore/src/vendors/synscan/${range}" >> "${RUNNER_TEMP}/mull.ranges"
+            done
+            echo "mutationRanges: ${RUNNER_TEMP}/mull.ranges" >> "${RUNNER_TEMP}/mull.yml"
+            cat "${RUNNER_TEMP}/mull.ranges"
+          fi
           export MULL_CONFIG="${RUNNER_TEMP}/mull.yml"
           CC=clang-18 CXX=clang++-18 cmake -S AlpacaCore -B AlpacaCore/build-mull -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug -DALPACACORE_ENABLE_ALL_VENDORS=OFF -DALPACACORE_ENABLE_SYNSCAN=ON \
             -DALPACACORE_BUILD_TESTS=ON \
             "-DCMAKE_CXX_FLAGS=-O0 -g -grecord-command-line -fpass-plugin=/usr/lib/mull-ir-frontend-18 -Wno-error=unused-const-variable -Wno-error=unused-function -Wno-error=unused-private-field"
           ninja -C AlpacaCore/build-mull alpacacore_tests
-          sha256sum AlpacaCore/build-mull/tests/alpacacore_tests | tee "${RUNNER_TEMP}/binary.sha256"
 
       - name: Run Mull with resource samples
         working-directory: AlpacaCore/build-mull/tests
         env:
-          WORKERS: ${{ matrix.workers }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          mkdir -p "${GITHUB_WORKSPACE}/out"
-          out="${GITHUB_WORKSPACE}/out"
-          cp "${RUNNER_TEMP}/binary.sha256" "${out}/"
-          nproc > "${out}/nproc"
+          out="${GITHUB_WORKSPACE}/mull-report"; mkdir -p "${out}"
           ( while :; do
               { date -u +%FT%TZ; free -m | sed -n 2p; cat /proc/loadavg;
                 for f in cpu memory io; do echo "$f $(head -1 /proc/pressure/$f)"; done;
-                echo "tests $(pgrep -c -f '[a]lpacacore_tests' || true)"; } >> "${out}/samples.log"
+                echo "rss_mb_max $(ps -C alpacacore_test -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')";
+                echo "tests $(pgrep -c -x alpacacore_test || true)"; } >> "${out}/samples-${SHARD}.log"
               sleep 60
             done ) &
           sampler=$!
-          vmstat -t 60 > "${out}/vmstat.log" &
-          vm=$!
           export MULL_TEST_BINARY="${PWD}/alpacacore_tests"
           start=$(date +%s)
           set +e
-          mull-runner-18 --workers "${WORKERS}" --timeout "${MUTANT_TIMEOUT_MS}" --allow-surviving --no-cache --dry-run \
+          mull-runner-18 --workers "${WORKERS}" --timeout "${MUTANT_TIMEOUT_MS}" --allow-surviving \
             --test-program "${GITHUB_WORKSPACE}/.github/scripts/mull-test-scope.sh" \
             --reporters IDE --reporters Elements \
-            --report-dir "${out}" --report-name "synscan-dryrun" \
-            ./alpacacore_tests 2>&1 | tee "${out}/mull.log"
+            --report-dir "${out}" --report-name "synscan-${SHARD}" \
+            ./alpacacore_tests 2>&1 | tee "${out}/mull-${SHARD}.log"
           rc=${PIPESTATUS[0]}
           set -e
-          echo "rc=${rc} wall_s=$(( $(date +%s) - start ))" | tee "${out}/result"
-          kill "${sampler}" "${vm}" || true
-          sudo dmesg | grep -i -E 'oom|killed process' > "${out}/oom.log" || true
+          echo "rc=${rc} wall_s=$(( $(date +%s) - start ))" | tee "${out}/result-${SHARD}"
+          kill "${sampler}" || true
+          sudo dmesg | grep -i -E 'oom|killed process' > "${out}/oom-${SHARD}.log" || true
+          test -s "${out}/synscan-${SHARD}.json"
 
       - name: Upload
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: exp-3274-w${{ matrix.workers }}
-          path: out/
+          name: mull-report-synscan-${{ matrix.shard }}
+          path: mull-report/
           retention-days: 7
