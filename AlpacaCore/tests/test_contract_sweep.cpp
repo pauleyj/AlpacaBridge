@@ -1524,6 +1524,9 @@ Hosted connected_host(const Tier2Host& h) { return connected(h.connectable(false
 // Case 1. Connect returns at once; Connecting reads true, then false; Connected reads true only
 // after. A connect that fails leaves Connected false and keeps the driver's reason.
 [[maybe_unused]] void case_t2_connecting(const Tier2Host& h) {
+    // The first connected case of a host in declaration order: a connect that never returns (a driver loop that never
+    // ends, #3274) fails here in 120 s instead of hanging the run. A passing host ends in about a second.
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(120));
     INFO(h.id << " over " << h.fake_header);
     {
         Hosted hosted = h.connectable(h.can_hold_connect);
@@ -1581,6 +1584,9 @@ Hosted connected_host(const Tier2Host& h) { return connected(h.connectable(false
 // their disconnect() joined the connect thread and tore down before returning, so it blocked for the rest of the hold
 // and Connecting already read false on return.
 [[maybe_unused]] void case_t2_disconnect_during_connect(const Tier2Host& h) {
+    // A driver worker that never ends (a stream loop that never sees its stop, #3149) leaves the Disconnect's join
+    // blocked: the case fails in 120 s instead of hanging the run. A passing host ends in seconds.
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(120));
     INFO(h.id << " over " << h.fake_header);
     if (!h.can_hold_connect) {
         INFO(h.id << " cannot hold a connect open: "
@@ -1634,6 +1640,9 @@ Hosted connected_host(const Tier2Host& h) { return connected(h.connectable(false
 
 // Case 3. The out-of-range inputs tier 1 probes while disconnected are still InvalidValue when connected.
 [[maybe_unused]] void case_t2_invalid_value_connected(const Tier2Host& h) {
+    // A probe a driver accepts can start a motion that never returns (an out-of-range axis indexing past a driver's
+    // per-axis state, #3274): the case fails in 120 s instead of hanging the run. A passing host ends in seconds.
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(120));
     Hosted hosted = connected_host(h);
     // Registered only over hosts whose type has probes (kinds TEL, PRB and CAM below); a type without a static
     // out-of-range input states why through invalid_probe_reason_for() in contract_sweep.h, checked by the guard.

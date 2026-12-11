@@ -5082,6 +5082,9 @@ bool ioptron_discovery_bus_is_empty() {
 }  // namespace
 
 TEST_CASE("Builtin catalog - iOptron iEAF defers an empty serial path to discovery", "[catalog][ioptron][unit]") {
+    // A retry, probe or port loop that never ends runs in the driver call on this thread, where no wait in the
+    // case can bound it (#3149).
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(60));
     if (!ioptron_discovery_bus_is_empty()) {
         WARN("An empty USB serial bus is required for this discovery test");
         return;
@@ -5101,6 +5104,9 @@ TEST_CASE("Builtin catalog - iOptron iEAF defers an empty serial path to discove
 // Falsified by: ioptron_filterwheel_driver.cpp treating an empty path as a serial device.
 TEST_CASE("iOptron iEFW Filter Wheel Driver - an empty serial path falls back to discovery",
           "[catalog][ioptron][filterwheel][unit]") {
+    // A retry, probe or port loop that never ends runs in the driver call on this thread, where no wait in the
+    // case can bound it (#3149).
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(60));
     if (!ioptron_discovery_bus_is_empty()) {
         WARN("An empty USB serial bus is required for this discovery test");
         return;
