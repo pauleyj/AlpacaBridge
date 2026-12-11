@@ -97,6 +97,8 @@ public:
     // The paused (stale) worker turns rejection on once released; the second worker turns it off, and only after
     // the stale worker's rejection is on. Without that order the second worker's reset could land first and leave
     // its own GOTO rejected (CI, 2026-12-10).
+    // Both waits are bounded, as Latch::block() is: a case whose REQUIRE fails while a worker is held here unwinds
+    // into the driver's destructor, which joins that worker, so an unbounded wait hung the binary (#3149).
     void before_worker_lock(alpacacore::test::FakeIoptronMount& mount) {
         std::unique_lock<std::mutex> lock(mutex_);
         const int call = ++calls_;
@@ -105,11 +107,13 @@ public:
         if (pause) {
             entered_ = true;
             cv_.notify_all();
-            cv_.wait(lock, [&] { return released_; });
+            static_cast<void>(cv_.wait_for(lock, kHold, [&] { return released_; }));
         }
         const bool reject = pause && reject_after_release_;
         const bool accept = !pause && call == 2 && accept_second_;
-        if (accept) cv_.wait(lock, [&] { return !reject_after_release_ || reject_applied_; });
+        if (accept) {
+            static_cast<void>(cv_.wait_for(lock, kHold, [&] { return !reject_after_release_ || reject_applied_; }));
+        }
         lock.unlock();
         if (reject) {
             mount.set_reject_goto(true);
@@ -132,6 +136,7 @@ public:
     }
 
 private:
+    static constexpr std::chrono::seconds kHold{20};  // long: a loaded runner can deschedule the releasing thread
     std::mutex mutex_;
     std::condition_variable cv_;
     int calls_ = 0;
@@ -158,7 +163,8 @@ public:
         if (reaps_ == 1) {
             first_reap_entered_ = true;
             cv_.notify_all();
-            cv_.wait(lock, [&] { return release_first_; });
+            // Bounded as WorkerGate's hold is, so a case that fails before release_first() cannot hang (#3149).
+            static_cast<void>(cv_.wait_for(lock, std::chrono::seconds(20), [&] { return release_first_; }));
         }
     }
 
@@ -592,6 +598,8 @@ TEST_CASE("iOptron async - a newer initiator cannot be reaped by an older handof
 // after lowering :SAL / :SMT.
 TEST_CASE("iOptron - a refused GOTO never writes the altitude limit or meridian treatment (#763)",
           "[ioptron][telescope][slewfailure]") {
+    // A refusal taken as success runs the synchronous slew, which waits on a clock this case never steps (#3149).
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(60));
     alpacacore::test::FakeIoptronMount mount("0012", /*landing_ra_error_arcsec=*/0.0);
     REQUIRE(mount.ok());
     alpacacore::test::FakeTaskClock clock;

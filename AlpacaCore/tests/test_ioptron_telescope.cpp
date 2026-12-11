@@ -2224,6 +2224,8 @@ TEST_CASE("iOptron teardown releases the mount and warns when its disconnect not
 
 TEST_CASE("iOptron reconnect stops a GOTO that may have been accepted before the cable was pulled",
           "[ioptron][telescope][unit][fake][goto-reply-relink]") {
+    // A GOTO taken as accepted runs the synchronous slew, which waits on a clock this case never steps (#3149).
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(60));
     enum class Pull { Target, Goto, Confirmation };
     Pull pull{};
     SECTION("only the target register was written") { pull = Pull::Target; }
@@ -7231,6 +7233,8 @@ TEST_CASE("iOptron Telescope Driver - AbortSlew whose stop fails on a latched fa
 // cached at connect instead of the 5 s window.
 TEST_CASE("iOptron hold window - a synchronous SlewToCoordinates whose dispatch fails leaves Slewing false",
           "[ioptron][telescope][unit][fake][hold-window][send-fault]") {
+    // A dispatch that fails to fail runs the synchronous slew, which waits on a clock this case never steps (#3149).
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(60));
     alpacacore::test::FakeIoptronMount mount("0025", /*landing_ra_error_arcsec=*/0.0);
     REQUIRE(mount.ok());
     alpacacore::test::FakeTaskClock clock;
@@ -7251,6 +7255,8 @@ TEST_CASE("iOptron hold window - a synchronous SlewToCoordinates whose dispatch 
 // the :SRA# write fails after the pulse, so no read goes to it.
 TEST_CASE("iOptron hold window - a failed synchronous slew does not unmask a guide pulse",
           "[ioptron][telescope][unit][fake][hold-window][pulseguide][send-fault]") {
+    // A dispatch that fails to fail runs the synchronous slew, which waits on a clock this case never steps (#3149).
+    alpacacore::test::CaseWatchdog watchdog(std::chrono::seconds(60));
     alpacacore::test::FakeIoptronMount mount("0025", /*landing_ra_error_arcsec=*/0.0);
     REQUIRE(mount.ok());
     mount.set_system_status(2);
