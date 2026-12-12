@@ -159,6 +159,18 @@ void idle_move_axis_caps(TelescopeDriver& driver) {
     io::set_move_axis_cap_spawn_for_testing(driver, [](std::function<void()>) { return std::thread([] {}); });
 }
 
+// The state poll thread of the latest Connect, from the poll's spawn seam: wait_for_waiters() counts every task parked
+// on the clock, so a case where more than the poll and the clock-sync body park names the poll by its thread.
+std::shared_ptr<std::atomic<std::thread::id>> record_poll_thread(TelescopeDriver& driver) {
+    auto id = std::make_shared<std::atomic<std::thread::id>>();
+    io::set_state_poll_spawn_for_testing(driver, [id](std::function<void()> body) {
+        std::thread thread(std::move(body));
+        id->store(thread.get_id());
+        return thread;
+    });
+    return id;
+}
+
 // A by-id style path whose target a case can move (the serial relink cases).
 class RelinkPort {
 public:
@@ -504,9 +516,14 @@ TEST_CASE("iOptron telescope - a jog after a Connect over a lost link takes the 
     driver->move_axis(0, rate);  // tracking on
     lose_link_by_stale_fault(*driver, clock, mount);
     mount.set_system_status(0);
+    const auto poll = record_poll_thread(*driver);
     driver->set_connected(true);  // over the lost link: its first command stops the jog
     REQUIRE(driver->get_connected());
     wait_for_ioptron_connect_parked(clock);
+    // This Connect parks three tasks (the poll, the clock-sync body and the relink stop's check), so the count of two
+    // can pass before the poll parks. The 5 s steps below then all passed the poll by, its connect frame aged past
+    // util::kLinkStalenessBound, and the getter read the link lost (#3149).
+    REQUIRE(clock.wait_for_waiter_thread(poll->load(), seconds(5)));
     age_past_connect_grace(clock);
     REQUIRE_FALSE(driver->get_tracking());
     const int st1 = mount.count(":ST1#");
