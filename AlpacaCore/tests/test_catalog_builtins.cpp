@@ -69,6 +69,7 @@
 #include <alpacacore/vendor/ioptron/ioptron_telescope_driver.h>
 #include <termios.h>
 
+#include "device_location_test_dir.h"
 #include "fake_ioptron_ieaf.h"
 #include "fake_ioptron_mount.h"
 #endif
@@ -5194,6 +5195,10 @@ TEST_CASE("Builtin catalog - iOptron telescope connects through its configured s
 TEST_CASE("Builtin catalog - iOptron telescope discovers an omitted serial or network endpoint",
           "[catalog][ioptron][unit]") {
     namespace ioptron = alpacacore::vendor::ioptron;
+    // A connect saves the found endpoint (#1452), and the next connect tries it before the scan. The default store is
+    // config/device_locations.json in the working directory, shared by every test binary started there: another
+    // copy's saved fake port then answered this connect, and that fake went away under it (#3149).
+    alpacacore::test::TempLocationDir store;
     const DeviceCatalog catalog = builtin_catalog();
     DeviceConfig config;
     config.set("mountIndex", std::int64_t{1});

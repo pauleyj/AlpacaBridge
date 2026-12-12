@@ -290,8 +290,8 @@ TEST_CASE("iOptron async AltAz retry clears its prior error before worker prepar
     CHECK(read_slewing(*driver) == SlewingRead::Threw);
 
     mount.set_reject_goto(false);
-    mount.set_system_status(0);               // an Alt/Az slew needs Tracking off (#1377)
-    age_past_connect_grace(clock);            // past the connect fast-cache grace and the status TTL
+    mount.set_system_status(0);     // an Alt/Az slew needs Tracking off (#1377)
+    age_past_connect_grace(clock);  // past the connect fast-cache grace and the status TTL
     gate.arm();
     REQUIRE_NOTHROW(driver->slew_to_alt_az_async(30.0, 90.0));
     const bool worker_paused = gate.wait_until_entered();
@@ -762,8 +762,8 @@ TEST_CASE("iOptron goto-safety - a GOTO refused on :MS1# is never re-aimed count
         REQUIRE(alpacacore::test::settle_connected(*driver, true, std::chrono::seconds(10)));
         wait_for_ioptron_connect_parked(clock);
         if (initiator.alt_az) {
-            mount.set_system_status(0);               // an Alt/Az slew needs Tracking off (#1377)
-            age_past_connect_grace(clock);            // past the connect fast-cache grace and the status TTL
+            mount.set_system_status(0);     // an Alt/Az slew needs Tracking off (#1377)
+            age_past_connect_grace(clock);  // past the connect fast-cache grace and the status TTL
         }
 
         IoptronLogCapture logs;
@@ -921,7 +921,32 @@ TEST_CASE("iOptron SlewToTarget returns after the mount lands on the stored coor
     driver->set_target_right_ascension(5.5);
     driver->set_target_declination(20.0);
 
-    const auto error = run_stepping_clock(clock, [&] { driver->slew_to_target(); });
+    // The poll is paused and its ticks run here, each while the caller waits on the clock (#3149). Stepped by
+    // run_stepping_clock(), the poll's tick and the caller's end ran in either order on the last step: a tick after
+    // the end cleared slew_in_progress_ again, so a SlewToTarget that returned with Slewing still true passed in 1 of 3
+    // Mull runs. Now no tick runs after the caller's end, and the read below sees what the slew left.
+    namespace io = alpacacore::vendor::ioptron;
+    io::set_state_poll_paused_for_testing(*driver, true);
+    std::atomic<bool> returned{false};
+    std::exception_ptr error;
+    std::thread caller([&] {
+        try {
+            driver->slew_to_target();
+        } catch (...) {
+            error = std::current_exception();
+        }
+        returned = true;
+    });
+    const auto caller_id = caller.get_id();
+    for (int step = 0; step < 200 && !returned.load(); ++step) {
+        if (!wait_until([&] { return returned.load() || clock.waiter_threads().count(caller_id) != 0; })) break;
+        if (returned.load()) break;
+        io::poll_state_now_for_testing(*driver);  // lands the GOTO once its 5 s window has closed
+        clock.advance(std::chrono::milliseconds(250));
+        static_cast<void>(clock.wait_for_woken_settled(std::chrono::seconds(5)));
+    }
+    if (!returned.load()) clock.drain_until([&] { return returned.load(); }, std::chrono::milliseconds(250), 10s);
+    caller.join();
     REQUIRE_FALSE(error);
     CHECK(mount.count(":MS1#") == 1);
     CHECK(mount.ra_hours() == Catch::Approx(5.5));
