@@ -427,7 +427,7 @@ python3 scripts/mutation_survivors.py --report AlpacaCore/build-mull/tests/mull-
   with `_GLIBCXX_ASSERTIONS` to detect out-of-bounds access when a frame's buffer index or length
   check is mutated.
   The other iOptron sources (3861 mutants) have nineteen weekly rows at 16 workers with a 768M cap per
-  test run (#3149): eight telescope driver line spans of about 220 mutants, five protocol wrapper spans
+  test run (#3149): the telescope driver in eight line spans of about 220 mutants, the protocol wrapper in five spans
   (the two that hold its five timeouts are smaller), and six rows of the accessory and iGuider camera files.
   A full run on two arm64 boards at 64 workers took 337 and 438 minutes, about 12 to 13 board worker-minutes
   a mutant. `scripts/mutation_baselines/ioptron.json` covers every iOptron row; the local-only
