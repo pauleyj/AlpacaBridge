@@ -231,6 +231,8 @@ if(TARGET alpacacore_ioptron)
     # iGuider guide camera (UVC over V4L2) and its [stress] registration, over
     # FakeIGuiderV4L2.
     list(APPEND TEST_SOURCES test_ioptron_iguider_camera.cpp test_ioptron_iguider_concurrency_stress.cpp)
+    # Mutation-survivor cases for the mount protocol wrapper (#3149).
+    list(APPEND TEST_SOURCES test_ioptron_mutation_w.cpp)
     # The PowerBox Switch test only builds when its driver was compiled in
     # (i.e. libgpiod >= 2.0 was available).
     if(ALPACACORE_IOPTRON_POWERBOX)
