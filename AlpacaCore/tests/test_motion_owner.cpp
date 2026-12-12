@@ -105,6 +105,7 @@ TEST_CASE("MotionOwner - a new command supersedes, keeps or is refused per the p
              name(row.next) + " on axis " + std::to_string(row.next_axis));
         MotionOwner owner;
         const MotionClaim running = owner.claim(row.running, row.running_axis);
+        CHECK(running.axes == MotionOwner::axes_of(row.running, row.running_axis));
         const auto before = owner.observe(MotionOwner::kBothAxes);
         if (row.outcome == Outcome::Refused) {
             try {
