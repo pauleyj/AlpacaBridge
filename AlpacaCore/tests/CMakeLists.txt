@@ -225,6 +225,8 @@ if(TARGET alpacacore_ioptron)
     list(APPEND TEST_SOURCES test_ioptron_mutation_t1.cpp)
     # Mull survivors of the telescope driver's MoveAxis cap, clock sync and conversions (issue #3149, group T3).
     list(APPEND TEST_SOURCES test_ioptron_mutation_t3.cpp)
+    # Mull survivors of the telescope driver, lines 2187-3834 (issue #3149).
+    list(APPEND TEST_SOURCES test_ioptron_mutation_t2.cpp)
     # Auto-detect resolves at connect time (issue #659): mount and iEAF.
     list(APPEND TEST_SOURCES test_ioptron_telescope_deferred_connect.cpp
         test_ioptron_ieaf_focuser_deferred_connect.cpp)
