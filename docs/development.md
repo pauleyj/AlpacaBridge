@@ -252,16 +252,23 @@ the union of their mutation IDs matches an unsharded build and that no ID appear
   itself runs with no limit. A row with more than the runner's 4 workers (`workers`) lowers `memory_max` so that
   workers times the cap stays under 16 GB: SynScan's 16 workers at 3 GB each starved the runner, which lost contact
   after 4.6 h; at 768M each its runaway mutants were killed alone at about 784 MB (#3274).
+  The job now fails in seconds, right after checkout and before the build, when a row's workers times `memory_max` is over the runner's
+  memory less a margin set in the script, naming the row and both values (`.github/scripts/mull-memory-check.sh`, #3516).
 - Split by where the slow mutants are, not by mutant count: a mutant that hangs holds a worker for Mull's
   timeout (ten times the warm-up run, by the trial's reading). Bisque's protocol wrapper had 13% timeouts, so it
   shares a row only with the small files. Measure a shard's wall time on the first weekly run and move a boundary if
   it nears 360 minutes.
 - OnStep, Celestron, Sky-Watcher and ZWO have no weekly rows and no baseline yet (#3166, #3255, #3274). Mull runs the whole
-  single-vendor test binary once per mutant, and those binaries take 13 to 20 minutes each (803 s OnStep, 935 s
+  single-vendor test binary once per mutant, and those binaries took 13 to 20 minutes each (803 s OnStep, 935 s
   Celestron, 1205 s Sky-Watcher on a 12-core x86_64 host with the clang 18 Mull flags; OnStep did 2091 mutants in
   28.8 h on 20 workers). About 350 mutants per shard on 4 workers need about 19 h, far past the 360-minute hosted
   job limit, and a job that times out writes no report. Add rows for them only once their binaries are faster or a
   shard fits the limit.
+  #3274 cut the OnStep-only binary to about 439 s on an arm64 board (a 50 ms TCP read slice in the test binary,
+  faster slow cases, and `CaseWatchdog` so a case a mutant hangs aborts instead of timing out). A full run of its
+  3239 mutants on two arm64 boards at 64 workers each took 210 and 206 minutes with one timeout, about two thirds
+  of ten 330-minute hosted rows at 16 workers by SynScan's board-to-runner ratio. Its rows wait for a baseline:
+  about 1035 survivors are untriaged.
   A manual run takes a `vendors` input (space-separated vendor names, empty for every row); a row of another
   vendor finishes at once, doing nothing. `compare` only visits drivers that have a file in
   `scripts/mutation_baselines/`.
@@ -385,10 +392,9 @@ python3 scripts/mutation_survivors.py --report AlpacaCore/build-mull/tests/mull-
   message; the tests use the fake SDK, so the stub is never called. Keep both out of the tree. The
   StellaVita Switch needs `libgpiod` 2 (the weekly job installs it for every row). The binary runs about
   70 s, so pass `--timeout` above that (the trial used 205200 ms); its 1137 mutants took 285 minutes on 6
-  shared workers. As with gphoto and SVBONY, the SDK wrapper's own cases are in a second binary,
-  `alpacacore_touptek_c_api_tests`, which the Mull run of `alpacacore_tests` does not run: the wrapper
-  mutants those cases kill survive in that run, and the baseline lists them as `misreport` (or, for the
-  eleven that no `alpacacore_tests` case kills, `skipped-gap`).
+  shared workers. The weekly job runs `alpacacore_tests`, which exercises the shared wrapper with
+  `FakeApi`. It skips `alpacacore_touptek_c_api_tests`. The baseline lists mutations caught only by
+  that separate binary as `misreport`.
 - Player One has 893 mutants and its binary runs about 52 s, so the trial used `--timeout 156600`
   (156.6 s, 3 times the 52.2 s warm-up); the second run took 200 minutes on 6 shared x86_64 workers. Its camera and
   filter wheel SDKs are arm64 shared libraries, so on x86_64 the trial linked a stub `.so` for each and

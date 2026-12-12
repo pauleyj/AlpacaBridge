@@ -113,6 +113,7 @@ if(TARGET alpacacore_zwo)
     list(APPEND TEST_SOURCES test_zwo_asiair_concurrency_stress.cpp)
     list(APPEND TEST_SOURCES test_zwo_telescope.cpp)
     list(APPEND TEST_SOURCES test_zwo_fake_mount.cpp)
+    list(APPEND TEST_SOURCES test_zwo_mount_sequences.cpp)
     list(APPEND TEST_SOURCES test_zwo_telescope_clock.cpp)
     list(APPEND TEST_SOURCES test_zwo_telemetry_concurrency_stress.cpp)
     # Async slew failure surfaces through Slewing (issue #575).
@@ -252,6 +253,8 @@ if(TARGET alpacacore_ioptron)
 endif()
 if(TARGET alpacacore_onstep)
     list(APPEND TEST_SOURCES test_onstep_telescope.cpp)
+    # The OnStep TCP read slice of the whole binary (#3274): onstep_read_slice.h.
+    list(APPEND TEST_SOURCES onstep_read_slice.cpp)
     list(APPEND TEST_SOURCES test_onstep_fake_motion_mode.cpp)
     list(APPEND TEST_SOURCES test_onstep_clock_trust.cpp)
     # Same telescope [stress] coverage as SynScan/iOptron (audit 3.0.1 follow-up).
@@ -314,6 +317,8 @@ endif()
 if(TARGET alpacacore_wandererastro)
     list(APPEND TEST_SOURCES test_wandererastro_covercalibrator.cpp test_wandererastro_rotator.cpp
          test_wandererastro_filterwheel.cpp test_wandererastro_box_switch.cpp)
+    # The link cases the cover, wheel and box share, one template set over the stream session (#2690).
+    list(APPEND TEST_SOURCES test_wandererastro_stream_link.cpp)
     # cover/wheel/box over the pty streamer fake + fail-fast rotator [stress], #271
     list(APPEND TEST_SOURCES test_wandererastro_concurrency_stress.cpp)
     include(CheckCXXSourceCompiles)
