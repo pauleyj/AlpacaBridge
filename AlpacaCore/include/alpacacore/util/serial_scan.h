@@ -33,10 +33,10 @@ namespace alpacacore::util {
 
 template <typename Info>
 struct SerialScanSpec {
-    const char* owner;
+    const char* owner = "";
     const std::vector<std::string>& tokens;
     std::function<bool(const std::string&, const std::optional<UsbTtyDescriptor>&)> raw_node_matches;
-    const char* what;
+    const char* what = "";
     std::function<std::optional<Info>(const std::string&)> probe;
 };
 
@@ -56,7 +56,7 @@ std::vector<SerialScanResult<Info>> scan_serial_ports(const catalog::AttachedDev
     struct Candidate {
         std::string path;
         std::string name;
-        bool sibling;
+        bool sibling = false;
         std::future<std::optional<Info>> probe;
     };
     std::vector<Candidate> candidates;
