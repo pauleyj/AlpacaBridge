@@ -239,6 +239,8 @@ if(TARGET alpacacore_ioptron)
     list(APPEND TEST_SOURCES test_ioptron_mutation_w.cpp)
     # The iGuider frame handoff between the stream worker and the exposure body (#3149 group X).
     list(APPEND TEST_SOURCES test_ioptron_mutation_x.cpp)
+    # iOptron Mull survivors that only flaky cases had killed (#3149 group F).
+    list(APPEND TEST_SOURCES test_ioptron_mutation_f.cpp)
     # The PowerBox Switch test only builds when its driver was compiled in
     # (i.e. libgpiod >= 2.0 was available).
     if(ALPACACORE_IOPTRON_POWERBOX)
