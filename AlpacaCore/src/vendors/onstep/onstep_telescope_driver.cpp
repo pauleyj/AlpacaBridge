@@ -2221,7 +2221,7 @@ public:
         // #2522: a move claims its axis, which supersedes a slew, Park or FindHome (they own both); a stop cancels
         // its axis. Either ends a Park or FindHome still to be sent (#1430).
         if (moving) {
-            (void)claim_motion_locked(util::MotionCommand::MoveAxis, axis);
+            (void)claim_motion_locked(util::MotionCommand::AxisUpdate, axis);
         } else {
             cancel_motion_locked(util::MotionOwner::axes_of(util::MotionCommand::MoveAxis, axis));
         }
