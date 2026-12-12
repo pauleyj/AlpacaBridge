@@ -165,8 +165,8 @@ TEST_CASE("iOptron AbortSlew - an aborted equatorial GOTO finishes with Tracking
 
     driver->slew_to_coordinates_async(6.0, 45.0);
     REQUIRE(wait_for_command(mount, ":MS1#", 1));
-    age_past_connect_grace(clock);            // past the read-back window and the status TTL
-    REQUIRE_FALSE(driver->get_tracking());    // the firmware reports the GOTO as not tracking
+    age_past_connect_grace(clock);          // past the read-back window and the status TTL
+    REQUIRE_FALSE(driver->get_tracking());  // the firmware reports the GOTO as not tracking
 
     driver->abort_slew();
     CHECK_FALSE(driver->get_slewing());
@@ -595,7 +595,8 @@ TEST_CASE("iOptron Link - a relink stop the mount ignores is sent again, then Sl
     mount.ignore_stops(10);
     driver->slew_to_coordinates_async(6.0, 45.0);
     REQUIRE(wait_for_command(mount, ":MS1#", 1));
-    REQUIRE(mount.moving());
+    // The fake logs the command before it starts its motion (#3149): wait for the motion as RunningMount does.
+    REQUIRE(alpacacore::test::wait_until([&] { return mount.moving(); }, std::chrono::seconds(5)));
     // The fault latches and stands past the staleness bound: the link is lost with the GOTO running.
     const auto lose_link = [&] {
         mount.set_fail_reads(true);
